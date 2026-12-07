@@ -1176,6 +1176,10 @@ const QUICKBOOKS_PREMIUM = 'https://connect.intuit.com/pay/AutorepairXpertsBASIC
           <label>VIN (optional)</label>
           <input type="text" id="newMemberVin" placeholder="1HGCM82633A123456" maxlength="17" style="text-transform:uppercase;" />
         </div>
+        <div class="form-group">
+          <label>Vehicle Color (optional)</label>
+          <input type="text" id="newMemberColor" placeholder="Silver" />
+        </div>
       </div>
       <button class="btn-primary" style="max-width:220px;" onclick="addNewMember()">Add Member</button>
       <div id="newMemberResult" style="margin-top:16px;font-size:13px;"></div>
@@ -1362,6 +1366,32 @@ const PLANS = {
   }
 };
 
+// Typical retail value (CAD) per benefit, used to pre-fill the "Retail
+// Value" field in Mark Benefit Used so it reflects the actual service
+// instead of a single hardcoded number for every benefit.
+const BENEFIT_DEFAULT_VALUES = {
+  generalInspections: 90,
+  secondaryInspections: 60,
+  oilChanges: 120,
+  brakePadReplacement: 400,
+  tuneUp: 150,
+  tireRotations: 60,
+  tireRepair: 50,
+  diagnostics: 100,
+  fluidsTopUp: 40,
+  beltReplacement: 150,
+  batteryReplacement: 200,
+  batteryBoosts: 80,
+  antiRustCoating: 180,
+  tireSwaps: 60,
+  shuttleService: 30,
+  detailingExterior: 100,
+  detailingInterior: 120,
+  towing: 150,
+  emergencyRoadside: 120,
+  pickUpDropOff: 40,
+};
+
 const DEMO = {
   customerName: "Blessing Agunloye",
   membershipId: "AUTO-PREM-1042",
@@ -1474,6 +1504,7 @@ async function handleLogin() {
       vehicle: member.vehicle || 'N/A',
       plate: member.plate || 'N/A',
       vin: member.vin || 'N/A',
+      color: member.color || 'N/A',
       isAdmin: false,
       used,
       serviceHistory,
@@ -1587,7 +1618,7 @@ function loadPortal() {
     const nameParts = state.customerName.trim().split(/\s+/);
     document.getElementById('navName').textContent = nameParts.length > 1 ? `${nameParts[0]} ${nameParts[1][0]}.` : nameParts[0];
     document.getElementById('memberName').textContent = state.customerName;
-    document.getElementById('memberMeta').textContent = `ID: ${state.membershipId} · ${state.vehicle} · ${state.plate}${state.vin && state.vin !== 'N/A' ? ' · VIN: ' + state.vin : ''}`;
+    document.getElementById('memberMeta').textContent = `ID: ${state.membershipId} · ${state.vehicle} · ${state.plate}${state.color && state.color !== 'N/A' ? ' · ' + state.color : ''}${state.vin && state.vin !== 'N/A' ? ' · VIN: ' + state.vin : ''}`;
   } else {
     document.getElementById('memberAvatarLg').textContent = 'AD';
     document.getElementById('navName').textContent = 'Admin';
@@ -1783,6 +1814,14 @@ async function cancelAppointment(index) {
   }
 }
 
+function updateAdminValueDefault() {
+  const key = document.getElementById('adminBenefit').value;
+  const defaultValue = BENEFIT_DEFAULT_VALUES[key];
+  if (defaultValue !== undefined) {
+    document.getElementById('adminValue').value = defaultValue;
+  }
+}
+
 function renderAdminBenefits() {
   const plan = PLANS[state.plan];
   const sel = document.getElementById('adminBenefit');
@@ -1797,6 +1836,8 @@ function renderAdminBenefits() {
       sel.appendChild(opt);
     }
   }
+  sel.onchange = updateAdminValueDefault;
+  updateAdminValueDefault();
 }
 
 function showToast(type, title, message, duration = 5000) {
@@ -2079,6 +2120,7 @@ async function selectMember(id) {
       vehicle: member.vehicle || 'N/A',
       plate: member.plate || 'N/A',
       vin: member.vin || 'N/A',
+      color: member.color || 'N/A',
       isAdmin: true,
       used,
       serviceHistory: (historyData || []).map(h => ({ date: h.service_date, service: h.service, technician: h.technician || 'Staff', value: parseFloat(h.value) || 0, covered: h.covered })),
@@ -2303,6 +2345,7 @@ async function addNewMember() {
   const vehicle = document.getElementById('newMemberVehicle').value.trim() || 'Not provided';
   const plate = document.getElementById('newMemberPlate').value.trim() || 'Not provided';
   const vin = document.getElementById('newMemberVin').value.trim().toUpperCase() || null;
+  const color = document.getElementById('newMemberColor').value.trim() || null;
   const resultEl = document.getElementById('newMemberResult');
 
   if (!name || !email || !renewal) {
@@ -2326,10 +2369,12 @@ async function addNewMember() {
       vehicle,
       plate
     };
-    // Only send vin if the database has the column (added via
-    // supabase/add_vin_column.sql) — omitting it when empty means Add
-    // Member still works even before that migration has been run.
+    // Only send vin/color if the database has those columns (added via
+    // supabase/add_vin_column.sql and supabase/add_color_column.sql) -
+    // omitting them when empty means Add Member still works even before
+    // those migrations have been run.
     if (vin) newMember.vin = vin;
+    if (color) newMember.color = color;
 
     const { error } = await db.from('members').insert(newMember);
 
@@ -2338,6 +2383,8 @@ async function addNewMember() {
         showToast('error', 'Email Already Exists', 'A member with this email already exists.');
       } else if (error.message.includes("'vin' column")) {
         showToast('error', 'VIN Not Set Up Yet', 'The database needs a one-time update before VIN can be saved. Leave VIN blank for now, or run supabase/add_vin_column.sql in the Supabase SQL Editor.');
+      } else if (error.message.includes("'color' column")) {
+        showToast('error', 'Color Not Set Up Yet', 'The database needs a one-time update before vehicle color can be saved. Leave Color blank for now, or run supabase/add_color_column.sql in the Supabase SQL Editor.');
       } else {
         showToast('error', 'Error', error.message);
       }
@@ -2352,6 +2399,7 @@ async function addNewMember() {
         <div style="font-size:13px;color:var(--gray-light);margin-bottom:4px;"><strong style="color:var(--white);">Email:</strong> ${escapeHtml(email)}</div>
         <div style="font-size:13px;color:var(--gray-light);margin-bottom:4px;"><strong style="color:var(--white);">Plan:</strong> ${escapeHtml(plan)}</div>
         ${vin ? `<div style="font-size:13px;color:var(--gray-light);margin-bottom:4px;"><strong style="color:var(--white);">VIN:</strong> ${escapeHtml(vin)}</div>` : ''}
+        ${color ? `<div style="font-size:13px;color:var(--gray-light);margin-bottom:4px;"><strong style="color:var(--white);">Color:</strong> ${escapeHtml(color)}</div>` : ''}
         <div style="font-size:15px;margin-top:12px;padding:10px 16px;background:var(--black-4);border-radius:6px;border:1px solid rgba(37,99,235,0.3);">
           <span style="color:var(--gray);font-size:11px;letter-spacing:1px;text-transform:uppercase;">Membership ID</span><br>
           <strong style="color:#60A5FA;font-size:18px;letter-spacing:1px;">${escapeHtml(membershipId)}</strong>
@@ -2366,6 +2414,7 @@ async function addNewMember() {
     document.getElementById('newMemberVehicle').value = '';
     document.getElementById('newMemberPlate').value = '';
     document.getElementById('newMemberVin').value = '';
+    document.getElementById('newMemberColor').value = '';
 
     showToast('success', 'Member Added!', `${name} has been added with ID ${membershipId}`);
 
@@ -2403,6 +2452,7 @@ async function loadAllMembers() {
               <th style="text-align:left;padding:10px 12px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);">Email</th>
               <th style="text-align:left;padding:10px 12px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);">ID</th>
               <th style="text-align:left;padding:10px 12px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);">VIN</th>
+              <th style="text-align:left;padding:10px 12px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);">Color</th>
               <th style="text-align:left;padding:10px 12px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);">Plan</th>
               <th style="text-align:left;padding:10px 12px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);">Renewal</th>
               <th style="text-align:left;padding:10px 12px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);">Status</th>
@@ -2416,6 +2466,7 @@ async function loadAllMembers() {
                 <td style="padding:12px;color:var(--gray-light);">${escapeHtml(m.email)}</td>
                 <td style="padding:12px;color:#60A5FA;font-weight:600;">${escapeHtml(m.membership_id)}</td>
                 <td style="padding:12px;color:var(--gray-light);font-size:12px;">${escapeHtml(m.vin) || '—'}</td>
+                <td style="padding:12px;color:var(--gray-light);font-size:12px;">${escapeHtml(m.color) || '—'}</td>
                 <td style="padding:12px;">
                   <span style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:100px;background:rgba(200,16,46,0.15);color:var(--red-light);border:1px solid rgba(200,16,46,0.3);">${escapeHtml(m.plan)}</span>
                 </td>
